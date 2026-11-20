@@ -53,6 +53,8 @@ and the curves are coloured.)*
     dry run and a y/N.
   - The server runs with the env's own interpreter. There is no `conda activate` or
     `conda run`, so stop signals reach the server.
+- **Tool settings**: a tool declares values it needs (`CL_ASK`: an e-mail, an API key). The launcher asks once at a terminal,
+  remembers the answer per host (mode 600), validates it, never shows or logs a secret, and fails a non-interactive run with the fix.
 - **Verbose checks**: every step prints `✔ PASS / ⚠ WARN / ✘ FAIL` with its timing. A
   failure shows its output and a fix command, and each action ends with an `x/y PASS`
   summary box. Reports are saved without colour codes.
@@ -89,7 +91,7 @@ chmod +x condaLauncher.sh
 ## Quick start
 
 ```bash
-condaLauncher/v0.1/condaLauncher.sh init /path/to/my-tool   # asks a few questions
+condaLauncher/v0.2/condaLauncher.sh init /path/to/my-tool   # asks a few questions
 /path/to/my-tool/launch-mytool.sh                           # the menu
 ```
 
@@ -123,24 +125,24 @@ Without the menu:
 Try the bundled demo (any conda env with Python 3 will do):
 
 ```bash
-cd v0.1/examples/demo-tool && ./launch-demo.sh
-bash v0.1/tests/run_all.sh          # 38 end-to-end tests
+cd v0.2/examples/demo-tool && ./launch-demo.sh
+bash v0.2/tests/run_all.sh          # end-to-end tests
 ```
 
 ## Documentation
 
 | | |
 |---|---|
-| [USAGE.md](v0.1/docs/USAGE.md) | menu, flags, files, every config variable, logos, site settings, upgrading |
-| [TOOL_CONTRACT.md](v0.1/docs/TOOL_CONTRACT.md) | what a tool must provide; showing the dev banner in Shiny, Flask, FastAPI |
-| [AI_AGENTS.md](v0.1/docs/AI_AGENTS.md) | **making Claude Code, Codex, opencode, Gemini, Cursor, Copilot … use condaLauncher** |
-| [site.env.example](v0.1/site.env.example) | machine-specific settings, kept out of every repo |
+| [USAGE.md](v0.2/docs/USAGE.md) | menu, flags, files, every config variable, logos, site settings, upgrading |
+| [TOOL_CONTRACT.md](v0.2/docs/TOOL_CONTRACT.md) | what a tool must provide; showing the dev banner in Shiny, Flask, FastAPI |
+| [AI_AGENTS.md](v0.2/docs/AI_AGENTS.md) | **making Claude Code, Codex, opencode, Gemini, Cursor, Copilot … use condaLauncher** |
+| [site.env.example](v0.2/site.env.example) | machine-specific settings, kept out of every repo |
 | [CHANGELOG.md](CHANGELOG.md) | what changed in each release |
 
 ## Using it with AI coding CLIs
 
 If you ask coding agents for "a script to start the server", you get a different one every
-time. Put the rule from [AI_AGENTS.md](v0.1/docs/AI_AGENTS.md) in the agent's instruction
+time. Put the rule from [AI_AGENTS.md](v0.2/docs/AI_AGENTS.md) in the agent's instruction
 file (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, Cursor rules, Copilot instructions). From then
 on, "make a bash launcher for this tool" makes the agent:
 
@@ -159,7 +161,7 @@ example prompts and a review checklist.
 - A tool's launcher takes a newer engine without losing its configuration:
 
 ```bash
-./launch-mytool.sh upgrade /path/to/condaLauncher/v0.1/condaLauncher.sh
+./launch-mytool.sh upgrade /path/to/condaLauncher/v0.2/condaLauncher.sh
 ```
 
 ## Privacy
@@ -176,7 +178,7 @@ host names, home or mount paths, or private IP addresses.
 
 ## Contributing
 
-- Run the tests: `bash v0.1/tests/run_all.sh`. To test the menu by hand, drive it with tmux:
+- Run the tests: `bash v0.2/tests/run_all.sh`. To test the menu by hand, drive it with tmux:
   `send-keys` for keys, `send-keys -H` with SGR bytes for mouse events, and
   `CL_DEBUG_KEYS=file` to log what the launcher received.
 - Install the privacy hook: `ln -s ../../tools/check-private.sh .git/hooks/pre-commit`.

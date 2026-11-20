@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.2.0 (2026-11-20)
+
+- **Tool settings: the launcher asks for them.** A tool declares `CL_ASK=( "VAR|prompt|required/optional|plain/secret|validator" ... )`
+  (validators: `email`, or empty). Each value resolves from the environment, `--set VAR=VALUE`, `version.env` (`VAR=`), or the answer
+  remembered on this host (`~/.config/condaLauncher/<tool>.answers.env`, mode 600, `CL_ANSWERS_DIR` overrides the folder), first hit wins.
+  At a terminal `start` and `preflight` prompt for what is missing (or everything with `--ask`): the current value is the default, a secret is
+  never echoed and shown masked (`ab***yz`), the answer is validated, and the launcher offers to remember it. `--no-ask` never prompts.
+  Without a terminal a missing required setting FAILs with one line naming the three ways to supply it; a missing optional one is a note.
+  Values are exported into the server's environment before `cl_tool_env()` runs. Secrets never appear in logs, state files, reports, `--json`
+  or `status`, which lists settings as set / not set. Requested for CloneForge (`NCBI_EMAIL`, `NCBI_API_KEY`).
+- **The port is a built-in setting for every tool.** Order: `--port`, `--set PORT=N`, the port remembered for that version on this
+  host, the preset (version.env / role port / default). At a terminal `start` asks `Port for <version> [preset N]:` (Enter keeps it),
+  validates 1-65535, refuses a busy port and re-asks, and offers to remember a changed port (default no). Never prompts without a
+  terminal, with `--yes` or `--no-ask`. The `Start` line, status, health check and state file all use the final port.
+- New flags: `--set VAR=VALUE` (repeatable), `--ask`, `--no-ask`. `init` writes a commented `CL_ASK` example.
+- Tests: 31 more (92 without caddy, 104 with); an interactive test drives the prompts on a pseudo terminal (`tests/pty_drive.py`).
+- The version folder is `v0.2/`; `v0.1/` stays as it was.
+
 ## v0.1.6 (2026-11-19)
 
 - **A failing `cl_tool_env()` hook is no longer silent.** Its output (stdout and stderr) now goes to the start log
