@@ -23,7 +23,7 @@ CL_LOGO=""                      # or paste pre-rendered art here (a logo.txt bes
 
 # =============================== ENGINE =====================================
 # Do not edit below this line in a tool's launcher: `upgrade` replaces it.
-CL_LAUNCHER_VERSION="0.2.0"
+CL_LAUNCHER_VERSION="0.2.1"
 
 if [ -z "${BASH_VERSINFO:-}" ] || [ "${BASH_VERSINFO[0]}" -lt 4 ] ||
    { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; then
@@ -1164,6 +1164,24 @@ run_checks() { # mode: preflight|start
     step_begin
     if [ -e "$VDIR/$f" ]; then pass "file $f"; else fail "file $f" "missing" "restore $VNAME/$f"; fi
   done
+  # Optional tool hook: cl_tool_checks prints one line per check, "PASS|name|detail",
+  # "WARN|name|detail|fix" or "FAIL|name|detail|fix" (fields after the level may be empty).
+  # CL_VDIR is the version folder. For checks a static CL_REQUIRE_FILES cannot express,
+  # e.g. "every file index.html points at exists".
+  if declare -F cl_tool_checks >/dev/null; then
+    local _cl _lv _nm _dt _fx
+    while IFS= read -r _cl; do
+      [ -n "$_cl" ] || continue
+      IFS='|' read -r _lv _nm _dt _fx <<<"$_cl"
+      step_begin
+      case "$_lv" in
+        PASS) pass "$_nm" "$_dt" ;;
+        WARN) warn "$_nm" "$_dt" "$_fx" ;;
+        FAIL) fail "$_nm" "$_dt" "$_fx" ;;
+        *)    warn "tool check" "unrecognised line from cl_tool_checks: $_cl" ;;
+      esac
+    done < <(CL_VDIR="$VDIR" cl_tool_checks 2>&1)
+  fi
   step_begin
   if mkdir -p "$RUN_DIR" 2>/dev/null && [ -w "$RUN_DIR" ]; then pass "run folder writable" "${RUN_DIR#$TOOL_ROOT/}/"
   else fail "run folder writable" "$RUN_DIR" "check permissions of $TOOL_ROOT"; fi

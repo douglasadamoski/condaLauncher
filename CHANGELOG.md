@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.1 (2026-11-20)
+
+- **Optional `cl_tool_checks()` hook for tool-specific preflight checks.** It prints `PASS|name|detail`, `WARN|name|detail|fix` or
+  `FAIL|name|detail|fix` lines, reported in the "Files" section; a FAIL blocks `start`. Documented in TOOL_CONTRACT.md. Requested for
+  CloneForge: a half-copied web bundle (index.html present, a referenced .js missing) gave a blank page with no error at start.
+
 ## v0.2.0 (2026-11-20)
 
 - **Tool settings: the launcher asks for them.** A tool declares `CL_ASK=( "VAR|prompt|required/optional|plain/secret|validator" ... )`

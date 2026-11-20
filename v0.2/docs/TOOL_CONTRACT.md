@@ -43,6 +43,24 @@ reads `VAR` from its environment, set before `cl_tool_env()` runs. Keep a clear 
 absent anyway (the tool started by hand). Do not read the launcher's answers file; it is private to the host and may change.
 Never print a secret setting in logs or error pages.
 
+## Extra preflight checks (`cl_tool_checks`)
+
+For a check a static `CL_REQUIRE_FILES` cannot express, define `cl_tool_checks()` in the launcher config block. It runs during
+`preflight`/`start` (section "Files") with `CL_VDIR` set to the version folder, and prints one line per check:
+`PASS|name|detail`, `WARN|name|detail|fix` or `FAIL|name|detail|fix`. A `FAIL` stops `start` like any other failed check.
+Example (every file the built page references must exist; a partial copy otherwise gives a blank page):
+
+```bash
+cl_tool_checks() {
+  local html="$CL_VDIR/data/static/index.html" missing="" a
+  for a in $(grep -oE '(src|href)="/assets/[^"]+"' "$html" 2>/dev/null | cut -d'"' -f2); do
+    [ -e "$CL_VDIR/data/static$a" ] || missing="$missing ${a#/assets/}"
+  done
+  if [ -z "$missing" ]; then echo "PASS|web assets|all files index.html references are present"
+  else echo "FAIL|web assets|missing:$missing|copy data/static/ again from where it was built"; fi
+}
+```
+
 ## Running as one of several workers
 
 `start --workers N` (N >= 2) starts N copies of the tool on loopback ports (first free ports from

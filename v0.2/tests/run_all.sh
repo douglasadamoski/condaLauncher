@@ -56,6 +56,14 @@ out="$("$L" status --json </dev/null)"
 grep -q "^$(hostname -s | cut -d. -f1).prefix=$ENVP" "$WORK/v0.2/deploy/launcher.local" && ok "env recorded per host" || bad "env recorded per host"
 [ "$(cat "$WORK"/run/last@*)" = v0.1 ] && ok "last used version recorded" || bad "last used version recorded"
 
+echo "-- cl_tool_checks hook"
+cp "$L" "$L.bak"
+# the hook goes inside the config block (before its closing marker), as a real tool would put it
+awk '/^# <<< condaLauncher config <<</ { print "cl_tool_checks() { echo \"PASS|hook ok|fine\"; echo \"FAIL|hook broken|it is broken|fix it like this\"; }" } { print }' "$L.bak" > "$L"
+out="$("$L" preflight --version v0.2 --env "$ENVP" </dev/null 2>&1)"; rc=$?
+[ "$rc" != 0 ] && [[ $out == *"hook broken"* && $out == *"fix it like this"* && $out == *"hook ok"* ]] && ok "cl_tool_checks lines are reported and a FAIL blocks" || bad "cl_tool_checks hook (rc $rc)" "$out"
+mv "$L.bak" "$L"
+
 echo "-- locks are not leaked to servers"
 t0=$SECONDS; "$L" stop --version nothing-here --yes </dev/null >/dev/null 2>&1
 out="$("$L" start --version v0.1 --env "$ENVP" --yes </dev/null 2>&1)"; rc=$?
