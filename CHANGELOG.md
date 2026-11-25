@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.2.2 (2026-11-25)
+
+- **"Data check and download" is an engine feature.** A tool that needs data on disk (reference databases, a built front end, models)
+  sets `CL_DATA_CMD` in its config block: the command to run inside the version folder, an array like `CL_CMD`, with the placeholders
+  `{VDIR} {VERSION} {ENV} {TOOL} {HOST}` (`{ENV}` = `--env`, else `CL_ENV_NAME`). The command must itself report and fetch **only what is
+  missing** and never touch verified data; the engine only runs it, never wraps it in anything destructive. Optional `CL_DATA_LABEL`
+  (default `Data check and download`), `CL_DATA_DRYRUN_FLAG` (e.g. `--dry-run`: the command's report-only mode) and `CL_DATA_YES_FLAG`
+  (e.g. `--yes`: fetch without asking).
+  - Menu: a "Data check and download" entry (before Help, only when the hook is set). It shows the status table (the command plus the
+    dry-run flag, else the plain command), then asks whether to fetch only what is missing.
+  - CLI: `data` (aliases `setup`, `fetch`) with `--version V --dry-run --yes --env E --only IDS --store DIR`; `--only`/`--store` and
+    anything after `--` are handed to the tool's command. Without a terminal it prints the status and the exact command to fetch.
+    Listed in `help` and in the one-line `usage:`. A tool without `CL_DATA_CMD` answers "no data step" (rc 2).
+  - **Start offers it when required data is missing.** A `FAIL|name|detail|fix|DATA` line from `cl_tool_checks` (new optional fifth
+    field; four-field lines work as before) marks a failure as missing data. When one of those fails, `start` asks "Required data is
+    missing. Run the data check and download now? [y/N]" (terminal only); a yes runs the command (with the yes flag), checks again and
+    goes on with the start. Without a terminal it prints the exact `data ... --yes` command and fails as before; `--yes` alone never
+    downloads, `--yes --fetch-missing` runs it by itself and continues. A failing data command keeps the usual NOT started box.
+    `preflight` prints the same command under a failed DATA check. New flag `--fetch-missing`.
+  - Tests: 21 more (125 with caddy): fake tool with missing data and a fake fetch command, non-interactive and on a pty.
+  - Version number: a feature inside the 0.2 folder, like 0.2.1 (hook) and 0.1.4 (pool mode), hence 0.2.2 and no new folder.
+
 ## v0.2.1 (2026-11-20)
 
 - **Optional `cl_tool_checks()` hook for tool-specific preflight checks.** It prints `PASS|name|detail`, `WARN|name|detail|fix` or

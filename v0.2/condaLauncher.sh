@@ -23,7 +23,7 @@ CL_LOGO=""                      # or paste pre-rendered art here (a logo.txt bes
 
 # =============================== ENGINE =====================================
 # Do not edit below this line in a tool's launcher: `upgrade` replaces it.
-CL_LAUNCHER_VERSION="0.2.1"
+CL_LAUNCHER_VERSION="0.2.2"
 
 if [ -z "${BASH_VERSINFO:-}" ] || [ "${BASH_VERSINFO[0]}" -lt 4 ] ||
    { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; then
@@ -60,6 +60,9 @@ NOW_EPOCH() { printf '%(%s)T' -1; }
 : "${CL_POOL_COOKIE:=clw}"         # stickiness cookie name
 : "${CL_POOL_TIMEOUT:=30m}"        # proxy read/write timeout: a long request keeps its connection
 : "${CL_POOL_MAX_BODY:=2GB}"       # largest request body the proxy accepts (uploads)
+: "${CL_DATA_LABEL:=Data check and download}"   # menu entry / heading of the optional data step (CL_DATA_CMD)
+: "${CL_DATA_DRYRUN_FLAG:=}"       # flag that makes the data command only report (e.g. --dry-run); empty = it has none
+: "${CL_DATA_YES_FLAG:=}"          # flag that makes it fetch without asking (e.g. --yes); empty = none is passed
 : "${CL_START_TIMEOUT:=60}"
 : "${CL_STOP_TIMEOUT:=10}"
 : "${CL_VERSION_ENV:=deploy/version.env}"
@@ -1094,7 +1097,7 @@ subst() { # string -> placeholders replaced
   local s="$1"
   s="${s//\{INTERP\}/$INTERP}"; s="${s//\{PY\}/$INTERP}"; s="${s//\{RSCRIPT\}/$INTERP}"
   s="${s//\{PORT\}/$PORT}"; s="${s//\{BIND\}/$BIND}"; s="${s//\{VDIR\}/$VDIR}"; s="${s//\{PREFIX\}/$ENV_PREFIX}"
-  s="${s//\{VERSION\}/$VNAME}"; s="${s//\{TOOL\}/${CL_TOOL_NAME}}"; s="${s//\{HOST\}/$HOST}"
+  s="${s//\{VERSION\}/$VNAME}"; s="${s//\{ENV\}/${ENV_NAME_SUB:-$(basename "${ENV_PREFIX:-}")}}"; s="${s//\{TOOL\}/${CL_TOOL_NAME}}"; s="${s//\{HOST\}/$HOST}"
   s="${s//\{DATE\}/$(printf '%(%Y-%m-%d)T' -1)}"; s="${s//\{ENTRY\}/$CL_ENTRY}"
   printf '%s' "$s"
 }
@@ -1104,6 +1107,7 @@ subst() { # string -> placeholders replaced
 # Needs: VNAME/VDIR loaded, ENV_PREFIX set. Sets PORT, BIND.
 run_checks() { # mode: preflight|start
   local mode="$1" f c
+  DATA_FAILS=()
   section "Version" "$VNAME"
   step_begin
   local vi; vi="$(version_index "$VNAME")"
@@ -1167,17 +1171,18 @@ run_checks() { # mode: preflight|start
   # Optional tool hook: cl_tool_checks prints one line per check, "PASS|name|detail",
   # "WARN|name|detail|fix" or "FAIL|name|detail|fix" (fields after the level may be empty).
   # CL_VDIR is the version folder. For checks a static CL_REQUIRE_FILES cannot express,
-  # e.g. "every file index.html points at exists".
+  # e.g. "every file index.html points at exists". A FAIL line may carry a fifth field, DATA:
+  # the failure is missing data that CL_DATA_CMD can fetch (start then offers to run it).
   if declare -F cl_tool_checks >/dev/null; then
-    local _cl _lv _nm _dt _fx
+    local _cl _lv _nm _dt _fx _tg
     while IFS= read -r _cl; do
       [ -n "$_cl" ] || continue
-      IFS='|' read -r _lv _nm _dt _fx <<<"$_cl"
+      IFS='|' read -r _lv _nm _dt _fx _tg <<<"$_cl"
       step_begin
       case "$_lv" in
         PASS) pass "$_nm" "$_dt" ;;
         WARN) warn "$_nm" "$_dt" "$_fx" ;;
-        FAIL) fail "$_nm" "$_dt" "$_fx" ;;
+        FAIL) fail "$_nm" "$_dt" "$_fx"; [ "$_tg" = DATA ] && DATA_FAILS+=("$_nm") ;;   # optional 5th field DATA: missing data, see CL_DATA_CMD
         *)    warn "tool check" "unrecognised line from cl_tool_checks: $_cl" ;;
       esac
     done < <(CL_VDIR="$VDIR" cl_tool_checks 2>&1)
@@ -1416,6 +1421,80 @@ choose_workers() { # -> CHOSEN_WORKERS (unset = take the default)
   menu_pick "How many workers for $VNAME?" "each worker is a full copy of the tool in memory" "$pre" 0 "${items[@]}" || return 1
   CHOSEN_WORKERS="${vals[MENU_IDX]}"
 }
+# ---- Data check and download (optional: CL_DATA_CMD) -------------------------
+# The tool owns the command (it must fetch only what is missing and never touch verified data); the
+# engine only runs it inside the version folder, and offers it when a preflight FAIL is tagged DATA.
+DATA_FAILS=(); DATA_ARGS=(); OPT_DRY=0; OPT_FETCH=0; ENV_NAME_SUB=""
+data_have() { [ -n "${CL_DATA_CMD[*]:-}" ]; }
+data_interactive() { [ "$TTY_OK" = 1 ] || { [ -z "${CL_NO_TTY:-}" ] && [ -t 0 ]; }; }
+data_build() { # needs VNAME/VDIR; sets DCMD (placeholders replaced; a plain string is split on blanks)
+  DCMD=(); local a w
+  if [ "${#CL_DATA_CMD[@]}" -eq 1 ]; then read -ra w <<<"${CL_DATA_CMD[0]}"; else w=("${CL_DATA_CMD[@]}"); fi
+  if [ -n "${OPT_ENV:-}" ]; then ENV_NAME_SUB="$(basename "$OPT_ENV")"; else ENV_NAME_SUB="${CL_ENV_NAME:-}"; fi
+  for a in "${w[@]}"; do DCMD+=("$(subst "$a")"); done
+}
+data_exec() { # extra flags... : run the data command in the version folder; returns its status
+  local -a full=("${DCMD[@]}" "$@" "${DATA_ARGS[@]}")
+  out "  ${C_DIM}\$ ${full[*]}${C_0}"
+  [ "$TTY_OK" = 1 ] && _raw_off
+  ( cd "$VDIR" || exit 1
+    [ -n "${LOCK_FD:-}" ] && exec {LOCK_FD}>&-
+    [ -n "$TTY" ] && exec {TTY}>&-
+    export CL_VDIR="$VDIR" CL_VERSION="$VNAME" CL_TOOL="$CL_TOOL_NAME" CL_HOST="$HOST"
+    "${full[@]}" )
+}
+data_launcher_cmd() { # the engine-level command a person can paste
+  local c="./$(basename "$SELF") data --version $VNAME" a
+  [ -n "${OPT_ENV:-}" ] && c+=" --env $OPT_ENV"
+  for a in "${DATA_ARGS[@]}"; do c+=" $a"; done
+  printf '%s --yes' "$c"
+}
+action_data() {
+  data_have || { out "  $CL_TOOL_NAME has no data step (CL_DATA_CMD is not set in its launcher)."; return 2; }
+  if [ "$OPT_DRY" = 1 ] && [ -z "$CL_DATA_DRYRUN_FLAG" ]; then
+    out "  This tool's data command has no dry-run mode (CL_DATA_DRYRUN_FLAG is empty)."; return 2; fi
+  choose_version "$CL_DATA_LABEL for which version?" || return 1
+  data_build
+  [ "$TTY_OK" = 1 ] && _raw_off
+  print_header
+  out "  ${C_B}${CL_DATA_LABEL}${C_0} $VNAME"
+  local rc=0
+  if [ "$OPT_DRY" = 1 ]; then data_exec "$CL_DATA_DRYRUN_FLAG"; return $?; fi
+  if [ "$ASSUME_YES" = 1 ]; then data_exec ${CL_DATA_YES_FLAG:+"$CL_DATA_YES_FLAG"}; return $?; fi
+  if [ -z "$CL_DATA_DRYRUN_FLAG" ]; then data_exec; return $?; fi   # the tool's own command is the status and asks for itself
+  data_exec "$CL_DATA_DRYRUN_FLAG"; rc=$?
+  out ""
+  if data_interactive; then
+    if ask_yn "Fetch only what is missing now? (existing data is left alone)" n; then data_exec ${CL_DATA_YES_FLAG:+"$CL_DATA_YES_FLAG"}; return $?; fi
+    out "  ${C_DIM}Nothing fetched.${C_0}"
+  else
+    out "  To fetch only what is missing: $(data_launcher_cmd)"
+  fi
+  return $rc
+}
+# After a failed preflight: when some failure is tagged DATA, offer the data step.
+# Returns 0 only when the data command ran and succeeded (the caller then checks again).
+data_offer() {
+  data_have && [ "${#DATA_FAILS[@]}" -gt 0 ] || return 1
+  out ""; out "  ${C_WARN}${G_WARN} Required data is missing:${C_0} ${DATA_FAILS[*]}"
+  local go=0
+  if [ "$ASSUME_YES" = 1 ]; then
+    [ "$OPT_FETCH" = 1 ] && go=1
+  elif data_interactive; then
+    ask_yn "Required data is missing. Run the data check and download now?" n && go=1
+  fi
+  if [ "$go" = 0 ]; then
+    out "  Fetch it with:  $(data_launcher_cmd)"
+    [ "$ASSUME_YES" = 1 ] && out "  ${C_DIM}(start --yes --fetch-missing does it automatically and then continues)${C_0}"
+    return 1
+  fi
+  data_build
+  data_exec ${CL_DATA_YES_FLAG:+"$CL_DATA_YES_FLAG"}; local rc=$?
+  if [ "$rc" -ne 0 ]; then out "  ${C_ERR}The data command exited with status $rc.${C_0}"; return 1; fi
+  out ""; out "  ${C_OK}Data step finished.${C_0} Checking again ..."
+  return 0
+}
+
 action_start() {
   choose_version "Start which version?" || return 1
   choose_env || return 1
@@ -1429,6 +1508,11 @@ action_start() {
   out "  ${C_B}Start${C_0} $VNAME ${C_DIM}env${C_0} $(basename "$ENV_PREFIX") ${C_DIM}banner${C_0} ${BANNER:-off} ${C_DIM}port${C_0} ${OPT_PORT:-${PORT_CHOSEN:-$V_PORT}}"
   take_lock || { out "  ${C_ERR}Gave up waiting for the other launcher.${C_0}"; return 1; }
   run_checks start
+  if [ "$N_FAIL" -gt 0 ] && data_offer; then
+    STEP_N=0; N_PASS=0; N_FAIL=0; N_WARN=0; FAILS=(); FIXES=()
+    section "Checking again" "after the data step"
+    run_checks start
+  fi
   if [ "$N_FAIL" -gt 0 ]; then
     offer_install "$ENV_PREFIX"
     summary_box "Start $VNAME: NOT started" "${N_FAIL} check(s) failed: ${FAILS[*]}"; _title "${G_FAIL} $CL_TOOL_SHORT: start failed"; return 1
@@ -1529,6 +1613,7 @@ action_preflight() {
   run_checks preflight
   record_env "$ENV_PREFIX" 2>/dev/null
   [ "$N_FAIL" -gt 0 ] && offer_install "$ENV_PREFIX"
+  if [ "$N_FAIL" -gt 0 ] && data_have && [ "${#DATA_FAILS[@]}" -gt 0 ]; then data_build; out ""; out "  ${C_WARN}Required data is missing:${C_0} ${DATA_FAILS[*]}"; out "  Fetch it with:  $(data_launcher_cmd)"; fi
   if [ "$N_FAIL" -eq 0 ]; then summary_box "Preflight $VNAME: ready to start"
   else summary_box "Preflight $VNAME: ${N_FAIL} problem(s)" "fix the FAIL lines above, then run Preflight again"; fi
   if [ "$JSON" = 1 ]; then
@@ -1777,10 +1862,11 @@ $( [ -n "$CL_DESCRIPTION" ] && printf '%s\n' "$CL_DESCRIPTION" | fold -s -w 76 |
     Start server  version ${G_ARR} conda env ${G_ARR} dev banner ${G_ARR} checks ${G_ARR} launch ${G_ARR} health
     Stop server   tick running versions; SIGTERM, ${CL_STOP_TIMEOUT} s, then SIGKILL
     Diagnostics   table of versions; r refresh, l logs
+    Data check    (only when the tool configures CL_DATA_CMD) status of the data it needs, then fetch only what is missing
 
   ${C_B}Without the menu${C_0} (scripts, cron, ssh host cmd)
     $me start [--version V] [--env NAME|PATH] [--banner on|off|TEXT]
-              [--port N] [--local] [--timeout S] [--yes]
+              [--port N] [--local] [--timeout S] [--yes] [--fetch-missing]
               [--set VAR=VALUE]... [--ask | --no-ask]   tool settings (only for tools that declare CL_ASK): --set
                               gives a value (repeatable), --ask asks again even for a known value, --no-ask never
                               prompts. Order: environment, --set, version.env, the answer remembered on this host.
@@ -1793,6 +1879,11 @@ $( [ -n "$CL_DESCRIPTION" ] && printf '%s\n' "$CL_DESCRIPTION" | fold -s -w 76 |
     $me status [--json]            same as diagnostics, printed once
     $me logs  [--version V] [-f]
     $me envs  [--json]             conda envs this launcher can see
+    $me data   [--version V] [--dry-run] [--yes] [--env E] [--only IDS] [--store DIR] [-- tool flags]
+                              (alias: setup, fetch) ${CL_DATA_LABEL:-Data check and download}, only for tools that configure
+                              CL_DATA_CMD. Without flags: status table, then offers to fetch ONLY what is missing; --dry-run
+                              changes nothing; --yes fetches without asking. start offers it when required data is missing:
+                              start --yes --fetch-missing runs it by itself and goes on with the start.
     $me upgrade NEW_condaLauncher.sh   new engine, same config
   Options for any command: --no-mouse --ascii --no-color --theme night|day
 
@@ -1908,6 +1999,11 @@ CL_STOP_TIMEOUT=10
 CL_BANNER_TEMPLATE="DEVELOPMENT {VERSION} — not for real experiments"
 # Optional: export extra variables for the tool (runs in the server's environment).
 # Available: CL_BANNER CL_ROLE CL_VERSION CL_PORT CL_BIND CL_VDIR CL_ENV_PREFIX V_<KEY>
+# Optional: "Data check and download" (docs/USAGE.md). A command run inside the version folder that reports and fetches
+# ONLY what is missing; placeholders {VDIR} {VERSION} {ENV} {TOOL} {HOST}. Adds a menu entry and the data/setup command, and
+# start offers it when a cl_tool_checks FAIL line is tagged DATA.
+# CL_DATA_CMD=(bash '{VDIR}/deploy/fetch-all.sh' --env '{ENV}')
+# CL_DATA_LABEL="Data check and download"; CL_DATA_DRYRUN_FLAG="--dry-run"; CL_DATA_YES_FLAG="--yes"
 # Optional: settings the launcher asks for once and remembers per host (docs/USAGE.md, "Tool settings").
 # "VAR|prompt text|required/optional|plain/secret|validator (email, or empty)"
 # CL_ASK=( "MYTOOL_EMAIL|Contact e-mail|required|plain|email"  "MYTOOL_API_KEY|API key (optional)|optional|secret|" )
@@ -1922,7 +2018,7 @@ EOF
 }
 
 # ================================================================== main =====
-usage_short() { echo "usage: $(basename "$SELF") [start|stop|preflight|status|diagnostics|logs|envs|help|init DIR|upgrade FILE] [options]"; }
+usage_short() { echo "usage: $(basename "$SELF") [start|stop|preflight|status|diagnostics|logs|envs|data|setup|help|init DIR|upgrade FILE] [options]"; }
 main_menu() {
   if [ -z "$CL_TOOL_NAME" ]; then
     local -a items=("Create a launcher for a tool"$'\t'"init: asks a few questions, writes launch-<tool>.sh"$'\t'
@@ -1941,14 +2037,15 @@ main_menu() {
     "Start server"$'\t'"version ${G_ARR} env ${G_ARR} banner ${G_ARR} launch"$'\t'
     "Stop server"$'\t'"${badge:-nothing running}"$'\t'
     "Diagnostics"$'\t'"what runs where, health, logs"$'\t'
-    "Help"$'\t'"what this tool is and how to use it"$'\t'
-    "Exit"$'\t'$'\t'
   )
+  local -a acts=(preflight start stop diagnostics)
+  if data_have; then items+=("${CL_DATA_LABEL}"$'\t'"what this tool needs on disk; fetches only what is missing"$'\t'); acts+=(data); fi
+  items+=("Help"$'\t'"what this tool is and how to use it"$'\t' "Exit"$'\t'$'\t'); acts+=(help exit)
   menu_pick "Main menu" "" 0 0 "${items[@]}"
   case $? in 1) return 0 ;; 2) echo "No interactive terminal. $(usage_short)"; return 2 ;; esac
-  case "$MENU_IDX" in
-    0) action_preflight ;; 1) action_start ;; 2) action_stop ;; 3) action_diagnostics ;;
-    4) _raw_off; action_help ;; *) return 0 ;;
+  case "${acts[MENU_IDX]}" in
+    preflight) action_preflight ;; start) action_start ;; stop) action_stop ;; diagnostics) action_diagnostics ;;
+    data) action_data ;; help) _raw_off; action_help ;; *) return 0 ;;
   esac
 }
 
@@ -1972,6 +2069,10 @@ main() {
       --force) FORCE=1; shift ;;
       --yes|-y) ASSUME_YES=1; shift ;;
       --install) OPT_INSTALL=1; shift ;;
+      --dry-run) OPT_DRY=1; shift ;;
+      --fetch-missing) OPT_FETCH=1; shift ;;
+      --only|--store) [ -n "${2:-}" ] || { echo "$1 needs a value"; return 2; }; DATA_ARGS+=("$1" "$2"); shift 2 ;;
+      --) shift; DATA_ARGS+=("$@"); break ;;
       --json) JSON=1; shift ;;
       -f|--follow) OPT_FOLLOW=1; shift ;;
       --no-mouse) CL_MOUSE=0; shift ;;
@@ -2005,6 +2106,7 @@ main() {
     start) action_start ;;
     stop) action_stop ;;
     preflight|check) action_preflight ;;
+    data|setup|fetch) action_data ;;
     status) OPT_ONCE=1; action_diagnostics ;;
     diagnostics|diag) action_diagnostics ;;
     logs|log) action_logs ;;

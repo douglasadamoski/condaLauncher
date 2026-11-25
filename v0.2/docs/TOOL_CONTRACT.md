@@ -61,6 +61,29 @@ cl_tool_checks() {
 }
 ```
 
+### Marking a failure as "missing data" (`DATA`)
+
+A `FAIL` line may carry a fifth field, the literal `DATA`: `FAIL|name|detail|fix|DATA`. It tells the launcher the failure is data
+the tool's `CL_DATA_CMD` can fetch (next section), so `start` can offer to run it. Lines with four fields, or any other fifth value,
+behave exactly as before, and a tool without `CL_DATA_CMD` ignores the tag.
+
+## Data check and download (`CL_DATA_CMD`)
+
+For tools that need data on disk, set in the config block (USAGE.md has the flags and the menu):
+
+```bash
+CL_DATA_CMD=(bash '{VDIR}/deploy/fetch-all.sh' --env '{ENV}')   # run inside the version folder
+CL_DATA_DRYRUN_FLAG="--dry-run"    # report only; leave empty if the command has no such mode
+CL_DATA_YES_FLAG="--yes"           # fetch without asking; leave empty if there is none
+CL_DATA_LABEL="Data check and download"
+```
+
+The command's contract: **idempotent**. It reports what is present, fetches only what is missing or stale, never downloads again what
+is verified, and exits 0 when everything needed is in place. The launcher adds only the dry-run / yes flag, `--only` / `--store`
+when the person gave them, and anything after `--`. Placeholders: `{VDIR}`, `{VERSION}`, `{ENV}` (the `--env` name, else
+`CL_ENV_NAME`), `{TOOL}`, `{HOST}`. It runs with `CL_VDIR`, `CL_VERSION`, `CL_TOOL`, `CL_HOST` in its environment and the terminal as
+its stdin, so it may ask its own questions.
+
 ## Running as one of several workers
 
 `start --workers N` (N >= 2) starts N copies of the tool on loopback ports (first free ports from

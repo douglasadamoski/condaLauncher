@@ -56,6 +56,21 @@ hover tracking. In tmux, clicks reach the menu only with
 
 After an action the launcher exits and leaves its summary on screen; servers keep running.
 
+## Data check and download (0.2.2)
+
+Optional, for tools that need data on disk. The tool sets `CL_DATA_CMD` (see TOOL_CONTRACT.md); then:
+
+- **Menu:** "Data check and download" (before Help). It prints the status table, then asks "Fetch only what is missing now?" (default no).
+- **CLI:** `launch-x.sh data [--version V] [--dry-run] [--yes] [--env E] [--only IDS] [--store DIR] [-- more tool flags]`
+  (aliases `setup`, `fetch`). `--dry-run` changes nothing (needs `CL_DATA_DRYRUN_FLAG`), `--yes` fetches without asking. With neither, at a
+  terminal: status, then the question; without a terminal: status, then the exact command to fetch. The tool's command is what
+  guarantees that existing, verified data is never downloaded again; the launcher does not wrap it in anything else.
+- **Start:** when a preflight check tagged `DATA` fails, `start` (and the menu's Start) asks "Required data is missing. Run the data check
+  and download now? [y/N]". Yes: it runs the command, checks again and continues starting. No terminal: it prints
+  `./launch-x.sh data --version V --yes` and fails as before. `start --yes` never downloads by itself; add `--fetch-missing` and it
+  runs the data command, re-checks and goes on. If the data command fails, its exit status is shown and the start stays failed.
+  `preflight` only prints the command.
+
 ## Commands and flags
 
 ```
@@ -69,6 +84,8 @@ launch-x.sh status [--json]         diagnostics printed once (also lists tool se
 launch-x.sh diagnostics             live table: r refresh, l logs, q exit
 launch-x.sh logs [--version V] [-f]
 launch-x.sh envs [--json]
+launch-x.sh data [--version V] [--dry-run] [--yes] [--env E] [--only IDS] [--store DIR]   alias: setup, fetch (needs CL_DATA_CMD)
+launch-x.sh start ... [--fetch-missing]   with --yes: run the data command by itself when required data is missing
 launch-x.sh upgrade /path/to/new/condaLauncher.sh
 launch-x.sh help
 any: --no-mouse --ascii --no-color --theme night|day
@@ -218,6 +235,7 @@ other hosts are shown and probed over the network, but never stopped.
 | `CL_VERSION_GLOB`, `CL_VERSION_ENV`, `CL_ENV_RECORD` | `v*`, `deploy/version.env`, `deploy/launcher.local` | |
 | `CL_PORT_SCAN`, `CL_LOG_KEEP`, `CL_LOG_WARN_MB`, `CL_REPORT_KEEP` | 50, 5, 50, 20 | |
 | `CL_ASK` | | array of settings to ask for (see "Tool settings"); `CL_ANSWERS_DIR` (environment) moves the store of remembered answers |
+| `CL_DATA_CMD`, `CL_DATA_LABEL`, `CL_DATA_DRYRUN_FLAG`, `CL_DATA_YES_FLAG` | unset, `Data check and download`, empty, empty | the tool's data command (array; placeholders `{VDIR} {VERSION} {ENV} {TOOL} {HOST}`), menu label, its report-only flag, its fetch-without-asking flag (see "Data check and download") |
 | `cl_tool_env()` | | optional hook: export the tool's own variables |
 
 ## Site settings (never in a repo)

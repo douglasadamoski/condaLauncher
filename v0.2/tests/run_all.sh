@@ -330,6 +330,79 @@ out="$(python3 -I "$V/tests/pty_drive.py" "$WORK/none.json" "$L" start --version
 "$L" stop --all --yes --force </dev/null >/dev/null 2>&1
 unset CL_ANSWERS_DIR
 
+echo "-- data check and download (CL_DATA_CMD, DATA-tagged FAIL lines)"
+D="$WORK/launch-data.sh"; cp "$L" "$D"
+cat > "$WORK/v0.1/fetch.sh" <<'FETCH'
+#!/usr/bin/env bash
+# fake data command: reports with --dry-run, fetches (creates data/ready) only with --yes, never touches other files
+cd "$(dirname "$0")" || exit 1
+echo "$*" >> fetch.calls
+case "$*" in *--dry-run*) if [ -e data/ready ]; then echo "ready: OK"; exit 0; else echo "ready: MISSING"; exit 1; fi ;; esac
+[ -n "${FAKE_FETCH_FAIL:-}" ] && { echo "ready: download failed"; exit 3; }
+if [ -e data/ready ]; then echo "ready: OK (kept)"; exit 0; fi
+case "$*" in *--yes*) mkdir -p data; echo fetched > data/ready; echo "ready: fetched"; exit 0 ;; *) echo "needs --yes"; exit 1 ;; esac
+FETCH
+chmod +x "$WORK/v0.1/fetch.sh"; mkdir -p "$WORK/v0.1/data"; echo "keep me" > "$WORK/v0.1/data/existing.txt"; touch -d '2020-01-01 00:00:00' "$WORK/v0.1/data/existing.txt"
+awk '/^# <<< condaLauncher config <<</ {
+  print "CL_DATA_CMD=(bash \"{VDIR}/fetch.sh\" --env \"{ENV}\")"
+  print "CL_DATA_DRYRUN_FLAG=\"--dry-run\"; CL_DATA_YES_FLAG=\"--yes\""
+  print "cl_tool_checks() { if [ -e \"$CL_VDIR/data/ready\" ]; then echo \"PASS|ready data|present\"; else echo \"FAIL|ready data|missing|fetch it|${FAKE_TAG-DATA}\"; fi; }" }
+  { print }' "$L" > "$D"; chmod +x "$D"
+sig() { stat -c '%Y' "$WORK/v0.1/data/existing.txt"; md5sum < "$WORK/v0.1/data/existing.txt"; }
+SIG0="$(sig)"; rm -f "$WORK/v0.1/fetch.calls" "$WORK/v0.1/data/ready"
+DARGS=(--version v0.1 --env "$ENVP" --banner off --port 18795)
+out="$("$L" data </dev/null 2>&1)"; rc=$?
+[ "$rc" = 2 ] && [[ $out == *"no data step"* ]] && ok "tool without CL_DATA_CMD: data says so (rc 2)" || bad "no CL_DATA_CMD (rc $rc)" "$out"
+out="$("$D" bogus </dev/null 2>&1)"; [[ $out == *"data|setup"* ]] && ok "one-line usage lists data|setup" || bad "usage line" "$out"
+out="$("$D" help </dev/null 2>&1)"; [[ $out == *"$(basename "$D") data "*"--dry-run"*"--fetch-missing"* || ( $out == *" data "*"--dry-run"* && $out == *"--fetch-missing"* ) ]] && ok "help lists data, --dry-run and --fetch-missing" || bad "help text" "$out"
+out="$("$D" data --version v0.1 --dry-run </dev/null 2>&1)"; rc=$?
+[ "$rc" = 1 ] && [[ $out == *"ready: MISSING"* ]] && [ ! -e "$WORK/v0.1/data/ready" ] && grep -q -- '--dry-run' "$WORK/v0.1/fetch.calls" && ! grep -q -- '--yes' "$WORK/v0.1/fetch.calls" && ok "data --dry-run: status only, nothing fetched, tool status passed through" || bad "data --dry-run (rc $rc)" "$out"
+out="$("$D" setup --version v0.1 </dev/null 2>&1)"; rc=$?
+[[ $out == *"ready: MISSING"* && $out == *"To fetch only what is missing: ./launch-data.sh data --version v0.1 --yes"* ]] && [ ! -e "$WORK/v0.1/data/ready" ] && ok "setup (alias), no terminal: status table, then prints the exact fetch command" || bad "setup no terminal (rc $rc)" "$out"
+out="$("$D" setup --version v0.1 --env myenv --only a,b --store /x </dev/null 2>&1)"
+grep -q -- '--env myenv --dry-run --only a,b --store /x' "$WORK/v0.1/fetch.calls" && ok "--env/--only/--store reach the tool command ({ENV} replaced)" || bad "passthrough" "$(cat "$WORK/v0.1/fetch.calls")"
+out="$("$D" data --version v0.1 --yes --env e1 -- --extra </dev/null 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [ -e "$WORK/v0.1/data/ready" ] && grep -q -- '--env e1 --yes --extra' "$WORK/v0.1/fetch.calls" && ok "data --yes fetches (--yes flag, '--' passthrough)" || bad "data --yes (rc $rc)" "$out"
+rm -f "$WORK/v0.1/data/ready"
+out="$("$D" start "${DARGS[@]}" </dev/null 2>&1)"; rc=$?
+[ "$rc" = 1 ] && [[ $out == *"Required data is missing: ready data"* && $out == *"Fetch it with:  ./launch-data.sh data --version v0.1 --env $ENVP --yes"* ]] && [ ! -e "$WORK/v0.1/data/ready" ] && ok "start, no terminal, data missing: fails, prints the exact command, fetches nothing" || bad "start no terminal (rc $rc)" "$out"
+out="$("$D" start "${DARGS[@]}" --yes </dev/null 2>&1)"; rc=$?
+[ "$rc" = 1 ] && [[ $out == *"--fetch-missing"* ]] && [ ! -e "$WORK/v0.1/data/ready" ] && ok "start --yes alone never downloads" || bad "start --yes (rc $rc)" "$out"
+out="$(FAKE_TAG= "$D" start "${DARGS[@]}" --yes --fetch-missing </dev/null 2>&1)"; rc=$?
+[ "$rc" = 1 ] && [[ $out != *"Required data is missing"* ]] && [[ $out == *"ready data"*"missing"* ]] && [ ! -e "$WORK/v0.1/data/ready" ] && ok "an untagged FAIL line (old 4-field format) is never offered for download" || bad "untagged FAIL (rc $rc)" "$out"
+out="$(FAKE_FETCH_FAIL=1 "$D" start "${DARGS[@]}" --yes --fetch-missing </dev/null 2>&1)"; rc=$?
+[ "$rc" = 1 ] && [[ $out == *"data command exited with status 3"* && $out == *"NOT started"* ]] && [ ! -e "$WORK/v0.1/data/ready" ] && ok "failing data command: its status is shown, start keeps failing" || bad "failing fetch (rc $rc)" "$out"
+rm -f "$WORK/v0.1/fetch.calls"
+out="$("$D" start "${DARGS[@]}" --yes --fetch-missing --only kept </dev/null 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [ -e "$WORK/v0.1/data/ready" ] && [[ $out == *"Checking again"* && $out == *"PASS  ready data"* ]] && [ -n "$(http 18795)" ] && ok "start --yes --fetch-missing: fetches, checks again, then starts" || bad "start --fetch-missing (rc $rc)" "$out"
+grep -q -- '--yes --only kept' "$WORK/v0.1/fetch.calls" && [ "$(sig)" = "$SIG0" ] && ok "existing data untouched (mtime and checksum unchanged)" || bad "existing data changed"
+"$D" stop --all --yes --force </dev/null >/dev/null 2>&1
+n0="$(wc -l < "$WORK/v0.1/fetch.calls")"
+out="$("$D" start "${DARGS[@]}" --yes --fetch-missing </dev/null 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [ "$(wc -l < "$WORK/v0.1/fetch.calls")" = "$n0" ] && [[ $out != *"Required data"* ]] && ok "data present: no offer, the data command is not run" || bad "data present (rc $rc)" "$out"
+"$D" stop --all --yes --force </dev/null >/dev/null 2>&1
+rm -f "$WORK/v0.1/data/ready"
+echo '[["Run the data check and download now?", "n"]]' > "$WORK/d0.json"
+out="$(python3 -I "$V/tests/pty_drive.py" "$WORK/d0.json" "$D" start "${DARGS[@]}" --workers 1 --no-ask)"; rc=$?
+[ "$rc" = 1 ] && [[ $out == *"Required data is missing. Run the data check and download now? [y/N]"* && $out == *"Fetch it with:"* ]] && [ ! -e "$WORK/v0.1/data/ready" ] && ok "interactive: the offer defaults to no and answering n fetches nothing" || bad "interactive n (rc $rc)" "$out"
+echo '[["Run the data check and download now?", "y"]]' > "$WORK/d1.json"
+out="$(python3 -I "$V/tests/pty_drive.py" "$WORK/d1.json" "$D" start "${DARGS[@]}" --workers 1 --no-ask)"; rc=$?
+[ "$rc" = 0 ] && [ -e "$WORK/v0.1/data/ready" ] && [[ $out == *"Data step finished"* && $out == *"Checking again"* ]] && [ -n "$(http 18795)" ] && [ "$(sig)" = "$SIG0" ] && ok "interactive: y runs the data command, checks again and continues to start" || bad "interactive y (rc $rc)" "$out"
+"$D" stop --all --yes --force </dev/null >/dev/null 2>&1
+rm -f "$WORK/v0.1/data/ready"
+echo '[["Fetch only what is missing now?", "n"]]' > "$WORK/d2.json"
+out="$(python3 -I "$V/tests/pty_drive.py" "$WORK/d2.json" "$D" data --version v0.1)"; rc=$?
+[[ $out == *"ready: MISSING"* && $out == *"Nothing fetched"* ]] && [ ! -e "$WORK/v0.1/data/ready" ] && ok "interactive data: status table, then the question; n fetches nothing" || bad "interactive data n (rc $rc)" "$out"
+echo '[["Fetch only what is missing now?", "y"]]' > "$WORK/d3.json"
+out="$(python3 -I "$V/tests/pty_drive.py" "$WORK/d3.json" "$D" data --version v0.1)"; rc=$?
+[ "$rc" = 0 ] && [ -e "$WORK/v0.1/data/ready" ] && [ "$(sig)" = "$SIG0" ] && ok "interactive data: y fetches only what is missing" || bad "interactive data y (rc $rc)" "$out"
+echo '[["Diagnostics", "q"]]' > "$WORK/m0.json"
+out="$(python3 -I "$V/tests/pty_drive.py" "$WORK/m0.json" "$D")"
+[[ $out == *"Data check and download"* ]] && ok "main menu shows 'Data check and download' when the tool configures it" || bad "menu entry" "$out"
+out="$(python3 -I "$V/tests/pty_drive.py" "$WORK/m0.json" "$L")"
+[[ $out != *"Data check and download"* ]] && ok "main menu has no such entry for tools without CL_DATA_CMD" || bad "menu entry present without hook" "$out"
+rm -f "$WORK/v0.1/data/ready" "$D"
+
 echo "-- init and upgrade"
 mkdir -p "$WORK/newtool/v1.0" && cp "$WORK/v0.1/server.py" "$WORK/newtool/v1.0/app.py"
 sed -i 's/ThreadingHTTPServer((a.host/ThreadingHTTPServer((a.host/' "$WORK/newtool/v1.0/app.py"
