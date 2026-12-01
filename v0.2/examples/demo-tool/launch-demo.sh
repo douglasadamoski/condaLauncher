@@ -34,7 +34,7 @@ CL_STOP_TIMEOUT=5
 
 # =============================== ENGINE =====================================
 # Do not edit below this line in a tool's launcher: `upgrade` replaces it.
-CL_LAUNCHER_VERSION="0.2.3"
+CL_LAUNCHER_VERSION="0.2.4"
 
 if [ -z "${BASH_VERSINFO:-}" ] || [ "${BASH_VERSINFO[0]}" -lt 4 ] ||
    { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; then
@@ -1598,6 +1598,8 @@ action_start() {
   elif [ "$BIND" != 127.0.0.1 ]; then out "  ${G_ARR}  Network:  $(_link "http://$BIND:$PORT/")"; first="http://$BIND:$PORT/"; fi
   [ "${POOL_N:-0}" -ge 2 ] && out "  ${G_ARR}  Pool:     $POOL_N workers on 127.0.0.1 ports ${POOL_WPORTS// /, } behind $CL_POOL_PROXY"
   out "  ${G_ARR}  Logs:     ${log#$TOOL_ROOT/}"
+  # Optional tool hook (0.2.4): start something that belongs with the server (a companion MCP server, a worker). Its failure never fails the start.
+  if declare -F cl_tool_after_start >/dev/null; then ( [ -n "${LOCK_FD:-}" ] && exec {LOCK_FD}>&-; CL_VDIR="$VDIR" cl_tool_after_start "$VNAME" "$VDIR" "$PORT" "$BIND" ) || true; fi   # subshell without the lock handle: a companion it spawns must not inherit it
   out "  ${G_ARR}  Stop:     ./$(basename "$SELF") stop --version $VNAME"
   if [ -n "$first" ] && command -v qrencode >/dev/null 2>&1 && [ "$JSON" = 0 ]; then
     out ""; qrencode -t ANSIUTF8 -m 1 "$first" 2>/dev/null | sed 's/^/  /'
@@ -1647,7 +1649,9 @@ stop_one() { # state file
   section "Stop" "$v (pid $pid, port $port)"
   state_status "$sf"
   step_begin
-  if [ "$STATE" != running ]; then warn "process $pid" "not running (stale record removed)"; rm -f "$sf"; return 0; fi
+  if [ "$STATE" != running ]; then warn "process $pid" "not running (stale record removed)"
+    if declare -F cl_tool_after_stop >/dev/null; then ( [ -n "${LOCK_FD:-}" ] && exec {LOCK_FD}>&-; CL_VDIR="$TOOL_ROOT/$v" cl_tool_after_stop "$v" "$TOOL_ROOT/$v" "$port" ) || true; fi
+    rm -f "$sf"; return 0; fi
   pass "process $pid is ours" "user $(id -un), start time matches"
   step_begin
   if [ "$FORCE" = 1 ]; then kill -KILL -- "-$pid" 2>/dev/null; pkill -KILL -s "$pid" 2>/dev/null; pass "SIGKILL sent" "--force"
@@ -1674,6 +1678,8 @@ stop_one() { # state file
   if port_busy "$port"; then fail "port $port" "still in use by $(port_owner "$port")" "a child process escaped; see ss -ltnp"
   else pass "port $port free"; fi
   echo "=== $(date '+%F %T') condaLauncher stopped $v" >> "${ST_log:-/dev/null}" 2>/dev/null
+  # Optional tool hook (0.2.4): stop what cl_tool_after_start started. Called with the version, its folder and the port.
+  if declare -F cl_tool_after_stop >/dev/null; then ( [ -n "${LOCK_FD:-}" ] && exec {LOCK_FD}>&-; CL_VDIR="$TOOL_ROOT/$v" cl_tool_after_stop "$v" "$TOOL_ROOT/$v" "$port" ) || true; fi
   rm -f "$sf"
 }
 action_stop() {

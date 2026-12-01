@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.4 (2026-12-01)
+
+- **Companion processes: `cl_tool_after_start` and `cl_tool_after_stop` hooks.** One `start` (menu or command line) can also start what
+  belongs with the server, and one `stop` stops it again. Both are optional functions in the launcher config block, called with the
+  version, its folder and the port (start also gets the bind address). A failing hook never fails the start or stop. See
+  `docs/TOOL_CONTRACT.md`. Tests: 2 more (127 with caddy).
+
 ## v0.2.3 (2026-12-01)
 
 - **The suggested port is pre-typed at the start prompt.** At a terminal, `Port for <version> [...]:` now shows the preset (or the remembered

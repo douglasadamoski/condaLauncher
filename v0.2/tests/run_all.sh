@@ -403,6 +403,16 @@ out="$(python3 -I "$V/tests/pty_drive.py" "$WORK/m0.json" "$L")"
 [[ $out != *"Data check and download"* ]] && ok "main menu has no such entry for tools without CL_DATA_CMD" || bad "menu entry present without hook" "$out"
 rm -f "$WORK/v0.1/data/ready" "$D"
 
+echo "-- cl_tool_after_start / cl_tool_after_stop hooks (0.2.4)"
+"$L" stop --all --yes --force </dev/null >/dev/null 2>&1
+LH="$WORK/launch-hook.sh"; HM="$WORK/hook.marker"; rm -f "$HM"
+awk -v hm="$HM" '{print} /^# >>> condaLauncher config >>>/ && !d {d=1; print "cl_tool_after_start() { echo \"start:$1:$3\" >> " hm "; out \"  hook says hello\"; return 1; }"; print "cl_tool_after_stop() { echo \"stop:$1:$3\" >> " hm "; }"}' "$L" > "$LH"
+chmod +x "$LH"
+out="$("$LH" start --version v0.1 --env "$ENVP" --banner off --yes </dev/null 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [[ $out == *"hook says hello"* ]] && grep -q '^start:v0.1:' "$HM" && ok "after-start hook runs once the server is healthy, and its failure does not fail the start" || bad "after-start hook (rc $rc)" "$out"
+out="$("$LH" stop --version v0.1 --yes </dev/null 2>&1)"; rc=$?
+grep -q '^stop:v0.1:' "$HM" && ok "after-stop hook runs when the server is stopped" || bad "after-stop hook (rc $rc)" "$out"
+"$L" stop --all --yes --force </dev/null >/dev/null 2>&1
 echo "-- init and upgrade"
 mkdir -p "$WORK/newtool/v1.0" && cp "$WORK/v0.1/server.py" "$WORK/newtool/v1.0/app.py"
 sed -i 's/ThreadingHTTPServer((a.host/ThreadingHTTPServer((a.host/' "$WORK/newtool/v1.0/app.py"

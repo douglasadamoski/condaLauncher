@@ -67,6 +67,20 @@ A `FAIL` line may carry a fifth field, the literal `DATA`: `FAIL|name|detail|fix
 the tool's `CL_DATA_CMD` can fetch (next section), so `start` can offer to run it. Lines with four fields, or any other fifth value,
 behave exactly as before, and a tool without `CL_DATA_CMD` ignores the tag.
 
+## Companion processes (`cl_tool_after_start`, `cl_tool_after_stop`)
+
+A tool that runs something beside its server (an MCP server, a worker) can start and stop it from the same `start` / `stop` call
+(menu or command line). Define either or both functions in the launcher config block:
+
+```bash
+cl_tool_after_start() { local version="$1" vdir="$2" port="$3" bind="$4"; ...; }   # after the server is healthy, before the "Stop:" line
+cl_tool_after_stop()  { local version="$1" vdir="$2" port="$3"; ...; }             # after the server is stopped (also for a stale record)
+```
+
+`CL_VDIR` is set too. The engine's helpers (`out`, `ask_interactive`, `ask_yn`, `_ask_line prompt 0 "pre-typed default"`) are usable.
+A non-zero return never fails the start or the stop. The hooks run in a subshell that has the launcher's lock handle closed, so a process they spawn does not keep the tool locked. `ask_interactive` is false with `--yes`, `--no-ask` or without a terminal:
+decide the default there.
+
 ## Data check and download (`CL_DATA_CMD`)
 
 For tools that need data on disk, set in the config block (USAGE.md has the flags and the menu):
