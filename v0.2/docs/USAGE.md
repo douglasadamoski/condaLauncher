@@ -165,7 +165,7 @@ The resolved values are exported into the server's environment before `cl_tool_e
 
 Every tool has one, without declaring it. Each version ships its preset (`PORT=` in `version.env`, the role ports, or the
 default). Order, first hit wins: `--port N`, `--set PORT=N`, the port remembered for this version on this host, the preset.
-At a terminal, `start` asks `Port for <version> [preset 8775]:`; Enter keeps the preset (or the remembered port). The answer
+At a terminal, `start` asks `Port for <version> [preset 8775]:`; the preset (or the remembered port) is already typed into the line: Enter keeps it, edit it to change it. The answer
 must be 1-65535 (below 1024 gets a warning), and a busy port is refused and asked again. A port that differs from the
 preset can be remembered for that version (default **no**, so the preset stays the default). Without a terminal, with
 `--yes` or `--no-ask`, it never prompts: preset, remembered port or flag. The final port is shown in the `Start` line, polled

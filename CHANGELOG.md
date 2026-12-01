@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.2.3 (2026-12-01)
+
+- **The suggested port is pre-typed at the start prompt.** At a terminal, `Port for <version> [...]:` now shows the preset (or the remembered
+  port) already typed into the line, via readline: Enter accepts it, editing or deleting it overrides it. The prompt text and the busy-port
+  and range checks are unchanged. Without a terminal nothing changes (the preset is used without asking). Secret prompts are never pre-typed.
+  A tool launcher gets this with `./launch-<tool>.sh upgrade <template>`; its config block is kept.
+  - Tests: the three port prompts in `tests/run_all.sh` now clear the pre-typed text (Ctrl-U) before typing an answer, as a user would.
+  - Version number: a small feature inside the 0.2 folder, hence 0.2.3 and no new folder.
+
 ## v0.2.2 (2026-11-25)
 
 - **"Data check and download" is an engine feature.** A tool that needs data on disk (reference databases, a built front end, models)

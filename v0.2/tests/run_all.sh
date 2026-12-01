@@ -300,7 +300,7 @@ out="$("$L" start --version v0.1 --env "$ENVP" --banner off --yes </dev/null 2>&
 [ "$rc" = 0 ] && [ -n "$(http 18761)" ] && ok "non-interactive start never prompts: uses the preset (18761)" || bad "preset start (rc $rc)" "$out"
 "$L" stop --all --yes --force </dev/null >/dev/null 2>&1
 cat > "$WORK/p1.json" <<JSON
-[["Port for v0.1", "abc"], ["'abc' is not a port", "70000"], ["'70000' is not a port", "18797"], ["Remember port 18797", "y"]]
+[["Port for v0.1", "\u0015abc"], ["'abc' is not a port", "\u001570000"], ["'70000' is not a port", "\u001518797"], ["Remember port 18797", "y"]]
 JSON
 out="$(python3 -I "$V/tests/pty_drive.py" "$WORK/p1.json" "$L" start --version v0.1 --env "$ENVP" --banner off --workers 1)"; rc=$?
 [ "$rc" = 0 ] && [[ $out == *"Port for v0.1 [preset 18761]"* && $out == *"'abc' is not a port"* && $out == *"'70000' is not a port"* ]] && ok "prompt shows the preset and rejects abc and 70000" || bad "port prompt (rc $rc)" "$(grep -n 'Port for\|not a port\|FAIL' <<<"$out")"
@@ -311,7 +311,7 @@ out="$("$L" status --json </dev/null 2>&1)"; [[ $out == *'"port":18797'* ]] && o
 python3 -m http.server 18799 --bind 127.0.0.1 >/dev/null 2>&1 & PBLOCK=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -n "$(http 18799)" ] && break; sleep 0.2; done
 cat > "$WORK/p2.json" <<JSON
-[["Port for v0.1 [remembered 18797, preset 18761]", "18799"], ["is busy", ""]]
+[["Port for v0.1 [remembered 18797, preset 18761]", "\u001518799"], ["is busy", ""]]
 JSON
 out="$(python3 -I "$V/tests/pty_drive.py" "$WORK/p2.json" "$L" start --version v0.1 --env "$ENVP" --banner off --workers 1)"; rc=$?
 kill "$PBLOCK" 2>/dev/null
@@ -319,7 +319,7 @@ kill "$PBLOCK" 2>/dev/null
 "$L" stop --all --yes --force </dev/null >/dev/null 2>&1
 rm -f "$PSF"
 cat > "$WORK/p3.json" <<JSON
-[["Port for v0.1", "18798"], ["Remember port 18798", ""]]
+[["Port for v0.1", "\u001518798"], ["Remember port 18798", ""]]
 JSON
 out="$(python3 -I "$V/tests/pty_drive.py" "$WORK/p3.json" "$L" start --version v0.1 --env "$ENVP" --banner off --workers 1)"; rc=$?
 [ "$rc" = 0 ] && [ -n "$(http 18798)" ] && ! grep -q 18798 "$PSF" 2>/dev/null && ok "remembering a port defaults to NO" || bad "remember default (rc $rc)"

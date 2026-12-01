@@ -23,7 +23,7 @@ CL_LOGO=""                      # or paste pre-rendered art here (a logo.txt bes
 
 # =============================== ENGINE =====================================
 # Do not edit below this line in a tool's launcher: `upgrade` replaces it.
-CL_LAUNCHER_VERSION="0.2.2"
+CL_LAUNCHER_VERSION="0.2.3"
 
 if [ -z "${BASH_VERSINFO:-}" ] || [ "${BASH_VERSINFO[0]}" -lt 4 ] ||
    { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; then
@@ -645,14 +645,19 @@ ask_interactive() { # 0 when we may prompt
   [ "$OPT_NOASK" = 0 ] && [ "$ASSUME_YES" = 0 ] && [ "$JSON" = 0 ] && { [ "$TTY_OK" = 1 ] || { [ -z "${CL_NO_TTY:-}" ] && [ -t 0 ]; }; }
 }
 _ask_say() { if [ "$RAW_ON" = 1 ]; then _raw_off; fi; if [ "$TTY_OK" = 1 ]; then printf '%s\n' "$*" >&"$TTY"; else printf '%s\n' "$*" >&2; fi; }
-_ask_line() { # prompt secret(0|1) -> REPLY_LINE (nothing here goes to the report)
+_ask_line() { # prompt secret(0|1) [pre-typed default] -> REPLY_LINE (nothing here goes to the report)
+  # A third argument is typed into the line for the user (readline, 0.2.3): Enter accepts it, editing or deleting it overrides it.
   local a=""; [ "$RAW_ON" = 1 ] && _raw_off
   if [ "$TTY_OK" = 1 ]; then
-    printf '%s' "$1" >&"$TTY"
-    if [ "$2" = 1 ]; then IFS= read -rs a <&"$TTY" || a=""; printf '\n' >&"$TTY"; else IFS= read -r a <&"$TTY" || a=""; fi
+    if [ "$2" = 1 ]; then printf '%s' "$1" >&"$TTY"; IFS= read -rs a <&"$TTY" || a=""; printf '\n' >&"$TTY"
+    elif [ -n "${3:-}" ]; then IFS= read -r -e -i "$3" -p "$1" a <&"$TTY" 2>&"$TTY" || a=""
+    else printf '%s' "$1" >&"$TTY"; IFS= read -r a <&"$TTY" || a=""; fi
   else
-    printf '%s' "$1" >&2
-    if [ "$2" = 1 ]; then IFS= read -rs a || a=""; printf '\n' >&2; else IFS= read -r a || a=""; fi
+    if [ "$2" != 1 ] && [ -n "${3:-}" ] && [ -t 0 ]; then IFS= read -r -e -i "$3" -p "$1" a || a=""
+    else
+      printf '%s' "$1" >&2
+      if [ "$2" = 1 ]; then IFS= read -rs a || a=""; printf '\n' >&2; else IFS= read -r a || a=""; fi
+    fi
   fi
   REPLY_LINE="$a"
 }
@@ -703,7 +708,7 @@ port_choose() { # at a terminal, on start: ask for the port (Enter keeps the pre
   local def="$V_PORT" a tries=0 sf; sf="$(state_file "$VNAME")"
   local lab="preset $V_PORT_PRESET"; [ -n "$V_PORT_MEM" ] && lab="remembered $V_PORT_MEM, preset $V_PORT_PRESET"
   while (( tries++ < 5 )); do
-    _ask_line "  Port for $VNAME [$lab]: " 0; a="$REPLY_LINE"; [ -z "$a" ] && a="$def"
+    _ask_line "  Port for $VNAME [$lab]: " 0 "$def"; a="$REPLY_LINE"; [ -z "$a" ] && a="$def"
     if ! [[ $a =~ ^[0-9]+$ ]] || [ "$a" -lt 1 ] || [ "$a" -gt 65535 ]; then _ask_say "    ${C_WARN}'$a' is not a port (1-65535); try again${C_0}"; continue; fi
     state_status "$sf"
     if [ "$STATE" != running ] && { port_busy "$a" || port_claimed "$a" "$sf"; }; then
